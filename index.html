@@ -90,9 +90,9 @@
         vec3 near = vec3(0.), far = vec3(0.);
         for (int i = 0; i < 2; i++) {
           float ph = fract(t / 26. + float(i) * .5), w = 1. - abs(2. * ph - 1.);
-          float turn = (ph - .5) * 2.1 + push * 1.7;
-          far  += w * photo(swirl(p, c, turn) + billow * .05 + view * .018, 1.12 + push * .06);
-          near += w * photo(swirl(p, c, turn * 1.35) + billow * .09 + view * .05 + vec2(.22, 0.), 1.4 + push * .2);
+          float turn = (ph - .5) * 2.1 + push * .22;
+          far  += w * photo(swirl(p, c, turn) + billow * .05 + view * .018, 1.12 + push * .03);
+          near += w * photo(swirl(p, c, turn * 1.35) + billow * .09 + view * .05 + vec2(.22, 0.), 1.4 + push * .06);
         }
         vec3 col = far * mix(vec3(1.), near, .3);
         gl_FragColor = vec4(col, 1.);
@@ -156,10 +156,10 @@
 
   function draw(dt) {
     ctx.clearRect(0, 0, W, H);
-    const turn = dt * (.007 + warp * .12), tc = Math.cos(turn), ts = Math.sin(turn);
+    const turn = dt * (.007 + warp * .01), tc = Math.cos(turn), ts = Math.sin(turn);
     for (let i = 0; i < stars.length; i++) {
       let s = stars[i];
-      s.z -= dt * (.006 + warp * .55);
+      s.z -= dt * (.006 + warp * .16);
       [s.x, s.y] = [s.x * tc - s.y * ts, s.x * ts + s.y * tc];   // the stars wheel with the nebula
       s.age = Math.min(1, s.age + dt / 1.5);
       let [px, py] = place(s, s.z > .05 ? s.z : .05);
@@ -172,7 +172,7 @@
       const a = s.age * twinkle * Math.min(.9, .3 + .32 / s.z);
       ctx.strokeStyle = ctx.fillStyle = `rgba(${s.ink},${a})`;
       if (warp > .03) {
-        const [qx, qy] = place(s, s.z + warp * .09);
+        const [qx, qy] = place(s, s.z + warp * .035);
         ctx.lineWidth = r * 1.2; ctx.lineCap = 'round';
         ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(qx, qy); ctx.stroke();
         continue;
@@ -216,11 +216,11 @@
     }
     const ease = 1 - Math.exp(-dt * 3);
     x += (aimX - x) * ease; y += (aimY - y) * ease;
-    warp += ((held ? 1 : 0) - warp) * (1 - Math.exp(-dt * (held ? 1.6 : 3)));
+    warp += ((held ? 1 : 0) - warp) * (1 - Math.exp(-dt * .9));
     const move = (el, k, zoom) =>
       el.style.transform = `translate3d(${-x * W * k}px,${-y * H * k}px,0) scale(${1 + warp * zoom})`;
-    move($('sky'), .018, .05);
-    move($('haze'), .045, .16);
+    move($('sky'), .018, .02);
+    move($('haze'), .045, .05);
     move($('name'), -.007, 0);
     if (nebula) {
       // Slow graphics chip: draw the clouds at a lower resolution. They are soft, so it hardly shows.
