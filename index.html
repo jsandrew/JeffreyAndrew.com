@@ -5,265 +5,175 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jeffrey Andrew</title>
 <link rel="icon" href="data:,">
-<meta name="theme-color" content="#dddddd">
+<link rel="preload" href="hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="theme-color" content="#08090b">
 <style>
-  @font-face { font-family: Cinzel; src: url("cinzel.woff2") format("woff2"); font-display: swap; }
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { height: 100%; }
-  body {
-    overflow: hidden;
-    background: #ddd;
-    color: #000;
-    font-family: Cinzel, "Times New Roman", serif;
-    text-align: center;
-    touch-action: pinch-zoom;
-    -webkit-user-select: none; user-select: none;
-  }
-  .sky { position: fixed; inset: -7%; background: url("nebula.jpg") center / cover no-repeat; will-change: transform; }
+  @font-face { font-family: Name; src: url("hanken-grotesk.woff2") format("woff2"); font-display: swap; }
+  * { margin: 0; box-sizing: border-box; }
+  html, body { height: 100%; background: #08090b; }
+  body { overflow: hidden; }
+  /* What shows without WebGL: the same scene, held still. */
+  .still { position: fixed; inset: 0; opacity: .34; background: url("sky.jpg") 27% 100% / auto 105% no-repeat;
+    -webkit-mask: radial-gradient(circle at 100% 100%, #000, transparent 85%); mask: radial-gradient(circle at 100% 100%, #000, transparent 85%); }
+  h1 { position: fixed; left: clamp(1.5rem, 3.4vw, 3.5rem); top: clamp(1.5rem, 3.4vw, 3.5rem);
+    color: #e9eaec; font: 500 clamp(1.125rem, 1rem + .35vw, 1.5rem)/1 Name, system-ui, sans-serif; letter-spacing: -.005em; }
   [hidden] { display: none; }
-  .haze { inset: -20%; opacity: .3; mix-blend-mode: multiply; background-position: 70% center; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
-  main { position: relative; padding: 15vh 24px 0; will-change: transform; }
-  h1 { font-size: clamp(1.6rem, 6vw, 3.25rem); font-weight: 400; letter-spacing: .1em; text-transform: uppercase; }
-  @media (prefers-reduced-motion: no-preference) {
-    h1 { animation: fade 1.5s ease-out; }
-    @keyframes fade { from { opacity: 0; } }
-  }
+  .lit .still { display: none; }
+  .lit h1 { animation: arrive 2.4s ease-out both; }
+  @keyframes arrive { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .lit h1 { animation: none; } }
+  .wait .still, .wait h1 { opacity: 0; }
 </style>
+<script>document.documentElement.className = 'wait';</script>
 </head>
 <body>
-<div class="sky" id="sky"></div>
-<div class="sky haze" id="haze"></div>
-<canvas id="nebula" aria-hidden="true" hidden></canvas>
-<canvas id="stars" aria-hidden="true"></canvas>
-<main id="name"><h1>Jeffrey Andrew</h1></main>
+<div class="still"></div>
+<canvas id="scene" aria-hidden="true"></canvas>
+<h1>Jeffrey Andrew</h1>
+<script type="x-shader/x-fragment" id="frag">
+precision highp float;
+uniform sampler2D photo;
+uniform vec2 res, view;       // view: where the visitor is looking, -1 to 1
+uniform vec2 crop;            // photo height on screen, photo centre x
+uniform float t, rise, px;
+
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+// One star at most per cell. Most are faint; brightness falls off steeply, as it does in a real sky.
+vec3 stars(vec2 p, float cells, float seed) {
+  vec2 g = p * cells, id = floor(g);
+  float h = hash(id + seed);
+  if (h < .62) return vec3(0.);
+  vec2 at = id + .2 + .6 * vec2(hash(id + seed + 7.), hash(id + seed + 13.));
+  float mag = pow(hash(id + seed + 21.), 7.), d = length(g - at) / cells / px;   // distance in CSS pixels
+  float core = exp(-d * d / (.32 + 1.1 * mag)), halo = mag * .13 * exp(-d / 3.2);
+  float shimmer = .86 + .14 * sin(t * (.5 + h) + h * 80.);
+  vec3 tint = mix(vec3(1., .96, .92), vec3(.88, .94, 1.), hash(id + seed + 31.));
+  return tint * (core * (.16 + .95 * mag) + halo) * shimmer;
+}
+void main() {
+  vec2 s = gl_FragCoord.xy / res;                 // 0..1, y up
+  float a = res.x / res.y;
+  vec2 p = vec2((s.x - .5) * a, s.y);             // in screen heights
+
+  // The nebula turns a few degrees either way, very slowly, and its gas billows.
+  vec2 q = p - vec2(.12, .3); float r = length(q);
+  float turn = .1 * sin(t * .045) * exp(-r * r * 2.2), sn = sin(turn), cs = cos(turn);
+  vec2 n = mat2(cs, -sn, sn, cs) * q + vec2(.12, .3);
+  vec2 gas = vec2(noise(p * 3.1 + t * .03), noise(p * 3.1 + 9. - t * .026)) - .5;
+  n += gas * .022 + view * .012;
+  vec2 uv = vec2(crop.y + n.x / crop.x / 4.28, n.y / crop.x + .035);
+  uv.x = 1. - abs(1. - mod(uv.x, 2.));
+  float raw = texture2D(photo, vec2(uv.x, clamp(1. - uv.y, 0., 1.))).r;
+  // Light falls away from the lower right corner; everything else is quiet dark.
+  float reach = length((s - vec2(1.02, -.02)) * vec2(min(a, 1.5) * .62, 1.));
+  float lum = smoothstep(.1, 1., raw) * smoothstep(1.05, .1, reach);
+  vec3 base = vec3(.030, .034, .042);
+  vec3 cloud = mix(vec3(0.), vec3(.41, .445, .50), pow(lum, 1.15)) * rise;
+
+  vec3 sky = base + (stars(p + view * .004, 30., 1.) * .8
+    + stars(p + view * .009 + vec2(t * .00035, 0.), 17., 50.)
+    + stars(p + view * .016 + vec2(t * .0007, 0.), 8., 90.) * 1.15) * rise * .55;
+  vec3 col = sky + cloud;
+
+  col += (hash(gl_FragCoord.xy + fract(t) * 60.) - .5) * .016;     // fine grain, also stops banding
+  gl_FragColor = vec4(col, 1.);
+}
+</script>
 <script>
 (() => {
-  const $ = id => document.getElementById(id);
-  const canvas = $('stars'), ctx = canvas.getContext('2d');
+  const root = document.documentElement, plain = () => root.classList.remove('wait', 'lit');
+  const patience = setTimeout(plain, 5000);       // slow connection: show the still version meanwhile
+  const cv = document.getElementById('scene');
+  const gl = cv.getContext('webgl', { alpha: false, antialias: false });
+  if (!gl) return plain();
+  const prog = gl.createProgram();
+  const shader = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(prog, s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.warn(gl.getShaderInfoLog(s));
+  };
+  shader(gl.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0., 1.); }');
+  shader(gl.FRAGMENT_SHADER, document.getElementById('frag').textContent.trim());
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return plain();
+  gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const slot = gl.getAttribLocation(prog, 'a');
+  gl.enableVertexAttribArray(slot); gl.vertexAttribPointer(slot, 2, gl.FLOAT, false, 0, 0);
+  const u = n => gl.getUniformLocation(prog, n);
+  const U = { res: u('res'), view: u('view'), crop: u('crop'), t: u('t'), rise: u('rise'), px: u('px') };
+  gl.uniform1i(u('photo'), 0);
+  const texture = unit => {
+    gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const [k, v] of [['WRAP_S', 'CLAMP_TO_EDGE'], ['WRAP_T', 'CLAMP_TO_EDGE'], ['MIN_FILTER', 'LINEAR'], ['MAG_FILTER', 'LINEAR']])
+      gl.texParameteri(gl.TEXTURE_2D, gl['TEXTURE_' + k], gl[v]);
+  };
+  texture(0);
+
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const rand = (a, b) => a + Math.random() * (b - a);
-  let W, H, stars = [], comet = null, nextComet = 5;
-  let aimX = 0, aimY = 0, x = 0, y = 0;   // where the view is heading, and where it is (-1 to 1)
-  let lastInput = -1e9, held = false, warp = 0, last = 0, clock = 0, frame = 0, slow = 0;
+  let W, H, ready = false, quality = 1, slow = 0, skip = false;
+  let clock = 0, last = 0, frame = 0, aimX = 0, aimY = 0, x = 0, y = 0, steered = -1e9;
 
-  // The background is a negative, like an old photographic plate, so most stars are ink.
-  // A few are white, for the dark clouds.
-  const star = z => ({
-    x: rand(-1, 1), y: rand(-1, 1), z: z || rand(.15, 1),
-    size: Math.random() < .06 ? rand(1.5, 2.1) : rand(.45, 1.05),
-    ink: Math.random() < .72 ? '0,0,0' : '255,255,255',
-    beat: rand(.4, 1.6), phase: rand(0, 6.3), age: z ? 0 : 1
-  });
-
-  // The nebula itself: a shader that slowly swirls the photo around a point below the name.
-  // Browsers without WebGL keep the two flat layers behind it.
-  const nebula = (() => {
-    const cv = $('nebula'), gl = cv.getContext('webgl', { alpha: false, antialias: false });
-    if (!gl) return null;
-    const FS = `
-      precision highp float;
-      uniform sampler2D img; uniform vec2 res, view; uniform float t, push, imgAspect;
-      float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-      float noise(vec2 p) {
-        vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
-        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-      }
-      vec3 photo(vec2 p, float zoom) {            // p: height-based units, 0 at the centre
-        float a = res.x / res.y;
-        vec2 uv = (a > imgAspect ? vec2(p.x / a, p.y / a * imgAspect) : vec2(p.x / imgAspect, p.y)) / zoom + .5;
-        uv = 1. - abs(1. - mod(uv, 2.));          // mirror at the edges
-        return texture2D(img, vec2(uv.x, 1. - uv.y)).rgb;
-      }
-      vec2 swirl(vec2 p, vec2 c, float turn) {
-        vec2 q = p - c; float r = length(q);
-        float a = turn * (exp(-r * r * 5.) + .28 * exp(-r * 1.4)), s = sin(a), k = cos(a);
-        return c + mat2(k, -s, s, k) * q;
-      }
-      void main() {
-        vec2 p = (gl_FragCoord.xy - .5 * res) / res.y;
-        vec2 c = vec2(0., -.12) - view * .03;
-        vec2 billow = vec2(noise(p * 2.6 + t * .045), noise(p * 2.6 + 9. - t * .04)) - .5;
-        billow += .4 * (vec2(noise(p * 6. - t * .06), noise(p * 6. + 5. + t * .05)) - .5);
-        // Two copies of the swirl, half a cycle apart, each resetting while it is invisible,
-        // so the clouds turn forever without winding up.
-        vec3 near = vec3(0.), far = vec3(0.);
-        for (int i = 0; i < 2; i++) {
-          float ph = fract(t / 26. + float(i) * .5), w = 1. - abs(2. * ph - 1.);
-          float turn = (ph - .5) * 2.1 + push * .22;
-          far  += w * photo(swirl(p, c, turn) + billow * .05 + view * .018, 1.12 + push * .03);
-          near += w * photo(swirl(p, c, turn * 1.35) + billow * .09 + view * .05 + vec2(.22, 0.), 1.4 + push * .06);
-        }
-        vec3 col = far * mix(vec3(1.), near, .3);
-        gl_FragColor = vec4(col, 1.);
-      }`;
-    const prog = gl.createProgram();
-    for (const [type, src] of [[gl.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0., 1.); }'], [gl.FRAGMENT_SHADER, FS]]) {
-      const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(prog, sh);
-    }
-    gl.bindAttribLocation(prog, 0, 'a'); gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
-    gl.useProgram(prog);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    const u = Object.fromEntries(['res', 'view', 't', 'push', 'imgAspect'].map(n => [n, gl.getUniformLocation(prog, n)]));
-    const self = { ready: false, scale: 1 };
-    self.size = () => {
-      const d = Math.min(devicePixelRatio || 1, 1.5) * self.scale;
-      cv.width = Math.round(W * d); cv.height = Math.round(H * d);
-      gl.viewport(0, 0, cv.width, cv.height);
-    };
-    self.draw = () => {
-      if (!self.ready) return;
-      gl.uniform2f(u.res, cv.width, cv.height); gl.uniform2f(u.view, x, -y);
-      gl.uniform1f(u.t, clock); gl.uniform1f(u.push, warp);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    };
-    const photo = new Image();
-    photo.onload = () => {
-      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, photo);
-      for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.uniform1f(u.imgAspect, photo.width / photo.height);
-      self.ready = gl.getError() === gl.NO_ERROR;
-      if (!self.ready) return;
-      cv.hidden = false; $('sky').hidden = $('haze').hidden = true;
-      self.draw();
-    };
-    photo.src = 'nebula.jpg';
-    cv.addEventListener('webglcontextlost', () => { self.ready = false; cv.hidden = true; $('sky').hidden = $('haze').hidden = false; });
-    return self;
-  })();
-
-  function resize() {
-    const d = Math.min(devicePixelRatio || 1, 2);
+  function layout() {
     W = innerWidth; H = innerHeight;
-    canvas.width = W * d; canvas.height = H * d;
-    ctx.setTransform(d, 0, 0, d, 0, 0);
-    const n = Math.round(Math.min(520, 150 + W * H / 3200));
-    while (stars.length < n) stars.push(star());
-    stars.length = n;
-    if (nebula) nebula.size();
-    if (calm.matches) { draw(0); if (nebula) nebula.draw(); }
+    const d = Math.min(devicePixelRatio || 1, 2) * quality, tall = W / H < .9;
+    cv.width = Math.round(W * d);
+    cv.height = Math.round(H * d);
+    gl.viewport(0, 0, cv.width, cv.height);
+    gl.uniform2f(U.res, cv.width, cv.height);
+    gl.uniform1f(U.px, 1 / H);
+    gl.uniform2f(U.crop, tall ? .8 : 1.1, tall ? .3 : .27);
   }
 
-  const place = (s, z) => [
-    W / 2 + (s.x * W * .62 - x * W * .035) / z,
-    H / 2 + (s.y * H * .62 - y * H * .035) / z
-  ];
-
-  function draw(dt) {
-    ctx.clearRect(0, 0, W, H);
-    const turn = dt * (.007 + warp * .01), tc = Math.cos(turn), ts = Math.sin(turn);
-    for (let i = 0; i < stars.length; i++) {
-      let s = stars[i];
-      s.z -= dt * (.006 + warp * .16);
-      [s.x, s.y] = [s.x * tc - s.y * ts, s.x * ts + s.y * tc];   // the stars wheel with the nebula
-      s.age = Math.min(1, s.age + dt / 1.5);
-      let [px, py] = place(s, s.z > .05 ? s.z : .05);
-      if (s.z < .06 || px < -60 || px > W + 60 || py < -60 || py > H + 60) {
-        if (dt) { stars[i] = star(rand(.55, 1)); }
-        continue;
-      }
-      const r = Math.min(3.2, s.size * (.35 + .4 / s.z));
-      const twinkle = .78 + .22 * Math.sin(clock * s.beat + s.phase);
-      const a = s.age * twinkle * Math.min(.9, .3 + .32 / s.z);
-      ctx.strokeStyle = ctx.fillStyle = `rgba(${s.ink},${a})`;
-      if (warp > .03) {
-        const [qx, qy] = place(s, s.z + warp * .035);
-        ctx.lineWidth = r * 1.2; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(qx, qy); ctx.stroke();
-        continue;
-      }
-      ctx.beginPath(); ctx.arc(px, py, r, 0, 6.3); ctx.fill();
-      if (s.size > 1.4) {                 // bright stars get telescope spikes
-        const k = r * 5 * twinkle;
-        ctx.lineWidth = .6;
-        ctx.beginPath();
-        ctx.moveTo(px - k, py); ctx.lineTo(px + k, py);
-        ctx.moveTo(px, py - k); ctx.lineTo(px, py + k);
-        ctx.stroke();
-      }
-    }
-    drawComet(dt);
-  }
-
-  function drawComet(dt) {
-    if (!comet) {
-      if (clock < nextComet || !dt) return;
-      const dir = Math.random() < .5 ? 1 : -1;
-      comet = { x: W * (dir > 0 ? rand(-.05, .4) : rand(.6, 1.05)), y: H * rand(.05, .4),
-                vx: dir * rand(520, 760), vy: rand(150, 300), t: 0, life: rand(.9, 1.4) };
-    }
-    const c = comet;
-    c.t += dt; c.x += c.vx * dt; c.y += c.vy * dt;
-    if (c.t > c.life) { comet = null; nextComet = clock + rand(7, 16); return; }
-    const a = Math.sin(Math.PI * c.t / c.life), tx = c.x - c.vx * .22, ty = c.y - c.vy * .22;
-    const g = ctx.createLinearGradient(c.x, c.y, tx, ty);
-    g.addColorStop(0, `rgba(0,0,0,${.85 * a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.strokeStyle = g; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(tx, ty); ctx.stroke();
+  function draw(rise) {
+    gl.uniform1f(U.t, clock); gl.uniform1f(U.rise, rise); gl.uniform2f(U.view, x, -y);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   function tick(now) {
-    const dt = Math.min(.05, (now - last) / 1000 || 0);
-    last = now; clock += dt;
-    if (now - lastInput > 3000) {         // nobody steering: drift, which also covers phones
-      aimX = Math.sin(clock * .17) * .7;
-      aimY = Math.sin(clock * .23 + 1) * .6;
-    }
-    const ease = 1 - Math.exp(-dt * 3);
-    x += (aimX - x) * ease; y += (aimY - y) * ease;
-    warp += ((held ? 1 : 0) - warp) * (1 - Math.exp(-dt * .9));
-    const move = (el, k, zoom) =>
-      el.style.transform = `translate3d(${-x * W * k}px,${-y * H * k}px,0) scale(${1 + warp * zoom})`;
-    move($('sky'), .018, .02);
-    move($('haze'), .045, .05);
-    move($('name'), -.007, 0);
-    if (nebula) {
-      // Slow graphics chip: draw the clouds at a lower resolution. They are soft, so it hardly shows.
-      slow = dt > .024 ? slow + 1 : Math.max(0, slow - 1);
-      if (slow > 45 && nebula.scale > .4) { nebula.scale *= .7; nebula.size(); slow = 0; }
-      nebula.draw();
-    }
-    draw(dt);
     frame = requestAnimationFrame(tick);
+    if (quality < 1 && (skip = !skip)) return;    // slower graphics: half the frames, which this pace hides
+    const gap = (now - last) / 1000 || 0, dt = Math.max(0, Math.min(.25, gap));
+    last = now; clock += dt;
+    if (now - steered > 4000) { aimX = Math.sin(clock * .09) * .6; aimY = Math.sin(clock * .12 + 1) * .5; }
+    const ease = 1 - Math.exp(-dt * 1.4);
+    x += (aimX - x) * ease; y += (aimY - y) * ease;
+    slow = gap > (quality < 1 ? .06 : .026) && gap < 1.5 ? slow + Math.min(8, Math.ceil(gap / .03)) : Math.max(0, slow - 1);
+    if (slow > 40 && quality > .5) { quality -= .25; slow = 0; layout(); }
+    if (slow > 40 && quality <= .5) { clock = Math.max(clock, 4); cancelAnimationFrame(frame); draw(1); return; }   // too slow to move well: hold still
+    draw(Math.min(1, clock / 3.4));               // the light comes up once, on arrival
   }
 
   function start() {
+    if (!ready) return;
     cancelAnimationFrame(frame);
-    if (calm.matches) {
-      held = false; warp = x = y = 0; comet = null;
-      for (const id of ['sky', 'haze', 'name']) $(id).style.transform = '';
-      draw(0);
-      if (nebula) nebula.draw();
-    } else { last = performance.now(); frame = requestAnimationFrame(tick); }
+    if (calm.matches) { x = y = 0; draw(1); }
+    else { last = performance.now(); frame = requestAnimationFrame(tick); }
   }
 
-  const steer = (nx, ny) => {
-    aimX = Math.max(-1, Math.min(1, nx)); aimY = Math.max(-1, Math.min(1, ny));
-    lastInput = performance.now();
-  };
-  addEventListener('pointermove', e => steer(e.clientX / W * 2 - 1, e.clientY / H * 2 - 1));
-  addEventListener('pointerdown', e => { if (e.isPrimary && e.button === 0) held = true; });
-  for (const ev of ['pointerup', 'pointercancel', 'blur']) addEventListener(ev, () => held = false);
-  addEventListener('contextmenu', e => { if (held) e.preventDefault(); });
-
-  // Tilt to look around, on phones that share it without asking permission.
-  let rest = null;
-  addEventListener('deviceorientation', e => {
-    if (e.gamma == null || e.beta == null || held) return;
-    if (!rest) rest = [e.gamma, e.beta];
-    rest[0] += (e.gamma - rest[0]) * .004; rest[1] += (e.beta - rest[1]) * .004;
-    const gx = (e.gamma - rest[0]) / 22, gy = (e.beta - rest[1]) / 22;
-    if (Math.abs(gx) + Math.abs(gy) > .06) steer(gx, gy);
+  addEventListener('pointermove', e => {
+    aimX = e.clientX / innerWidth * 2 - 1; aimY = e.clientY / innerHeight * 2 - 1; steered = performance.now();
   });
-
-  addEventListener('resize', resize);
+  addEventListener('resize', () => { if (ready) { layout(); if (calm.matches) draw(1); } });
   calm.addEventListener('change', start);
-  resize(); start();
+  cv.addEventListener('webglcontextlost', () => { cancelAnimationFrame(frame); cv.hidden = true; plain(); });
+
+  const photo = new Image();
+  photo.src = 'sky.jpg';
+  Promise.all([photo.decode(), document.fonts.load('2rem Name').catch(() => {})]).then(() => {
+    gl.activeTexture(gl.TEXTURE0);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, gl.LUMINANCE, gl.UNSIGNED_BYTE, photo);
+    layout();
+    ready = true;
+    clearTimeout(patience); root.className = 'lit';
+    start();
+  }).catch(plain);
 })();
 </script>
 </body>
